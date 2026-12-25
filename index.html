@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#d9480f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="献立">
+<title>献立アプリ</title>
+<style>
+  :root { --accent:#d9480f; --bg:#fff8f1; --line:#f0dcc8; --muted:#777; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; background:var(--bg); color:#2b2b2b; }
+  .wrap { max-width:680px; margin:0 auto; padding:16px 14px calc(40px + env(safe-area-inset-bottom)); }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
+  h1 { font-size:1.35rem; margin:0; }
+  .icon-btn { background:none; border:1px solid var(--line); border-radius:10px; padding:7px 10px; font-size:1rem; }
+  .sub { color:var(--muted); margin:2px 0 12px; font-size:.85rem; }
+  .prio { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  .prio span { background:#ffe8d6; color:#8a3a0b; border-radius:999px; padding:3px 10px; font-size:.75rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-weight:600; margin:12px 0 5px; font-size:.92rem; }
+  label:first-child { margin-top:0; }
+  .hint { font-weight:400; color:var(--muted); font-size:.75rem; margin-left:4px; }
+  input, textarea, select { width:100%; padding:11px 12px; border:1px solid #ddd; border-radius:10px; font-size:16px; font-family:inherit; background:#fff; }
+  textarea { min-height:64px; resize:vertical; }
+  .row { display:flex; gap:10px; } .row > div { flex:1; } .row > div.s { flex:0 0 90px; }
+  .target b { color:var(--accent); }
+  .go { width:100%; padding:17px; font-size:1.15rem; font-weight:700; color:#fff; background:var(--accent); border:none; border-radius:14px; box-shadow:0 4px 0 #a8380b; }
+  .go:active { transform:translateY(3px); box-shadow:0 1px 0 #a8380b; }
+  .go:disabled { background:#aaa; box-shadow:none; }
+  .btn2 { padding:10px 14px; border-radius:10px; border:1px solid var(--accent); background:#fff; color:var(--accent); font-weight:600; font-size:.9rem; }
+  .status { text-align:center; color:var(--muted); margin:12px 0; font-size:.9rem; }
+  .spinner { width:36px; height:36px; border:4px solid #ffd8bf; border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; margin:10px auto; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .err { background:#fff0f0; border:1px solid #ffc9c9; color:#c92a2a; border-radius:12px; padding:12px; font-size:.88rem; white-space:pre-wrap; word-break:break-all; }
+  /* settings */
+  dialog { border:none; border-radius:16px; padding:0; width:min(560px, 94vw); max-height:90vh; }
+  dialog::backdrop { background:rgba(0,0,0,.4); }
+  .dlg { padding:16px; }
+  .dlg h2 { margin:0 0 8px; font-size:1.1rem; }
+  .dlg p, .dlg li { font-size:.85rem; line-height:1.6; }
+  .dlg ol { padding-left:20px; margin:6px 0; }
+  .dlg a { color:var(--accent); }
+  .dlg .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:14px; }
+  .warn { background:#fff9db; border-radius:10px; padding:8px 10px; font-size:.78rem; color:#7a5a00; margin-top:10px; }
+  /* result */
+  .day { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .day h2 { margin:0 0 4px; font-size:1.2rem; color:var(--accent); }
+  .day h2 small { color:#888; font-size:.8rem; margin-left:6px; font-weight:400; }
+  .menu { background:#fff3e6; border-radius:10px; padding:8px 10px; margin:6px 0 12px; font-weight:600; font-size:.9rem; line-height:1.5; }
+  details.dish { border:1px solid #eee; border-radius:12px; margin-bottom:8px; }
+  details.dish summary { list-style:none; padding:11px 12px; display:flex; align-items:center; gap:8px; cursor:pointer; }
+  details.dish summary::-webkit-details-marker { display:none; }
+  details.dish summary::after { content:"▾"; margin-left:auto; color:#aaa; }
+  details.dish[open] summary::after { content:"▴"; }
+  .dname { font-weight:700; font-size:.98rem; }
+  .dkcal { color:#888; font-size:.78rem; white-space:nowrap; }
+  .dbody { padding:0 12px 12px; }
+  .role { font-size:.7rem; color:#fff; border-radius:6px; padding:2px 7px; white-space:nowrap; }
+  .role-主菜 { background:#d9480f; } .role-副菜 { background:#2f9e44; } .role-汁物 { background:#1971c2; }
+  .reason { font-size:.8rem; color:#8a5a00; background:#fff9db; border-radius:8px; padding:5px 8px; margin:0 0 8px; }
+  .ing { list-style:none; padding:0; margin:0 0 8px; font-size:.88rem; } .ing li { padding:3px 0; border-bottom:1px dashed #f1f1f1; }
+  .tag { display:inline-block; color:#fff; font-size:.65rem; border-radius:5px; padding:1px 6px; margin-right:6px; vertical-align:1px; }
+  .amt { color:#555; } .note { color:#888; font-size:.78rem; }
+  .nut { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; background:#f8f9fa; border-radius:8px; padding:6px; font-size:.85rem; font-weight:600; }
+  .nut small { display:block; font-weight:400; color:#888; font-size:.68rem; }
+  .links { display:flex; flex-direction:column; gap:6px; margin-top:10px; }
+  .links a { display:block; text-align:center; padding:10px; border-radius:10px; text-decoration:none; font-weight:600; font-size:.88rem; }
+  .links a.main { background:var(--accent); color:#fff; } .links a.alt { border:1px solid #ddd; color:#555; }
+  .src { color:#999; font-size:.7rem; margin-top:6px; text-align:right; }
+  .total h4 { margin:10px 0 6px; font-size:.9rem; }
+  .total table { width:100%; border-collapse:collapse; font-size:.82rem; }
+  .total th { text-align:left; font-weight:500; padding:4px 0; width:78px; }
+  .total .v { font-weight:700; width:68px; } .total .ref { color:#999; font-size:.72rem; }
+  .j { color:#fff; font-size:.68rem; border-radius:5px; padding:1px 6px; }
+  .ok { background:#51cf66; } .warn2 { background:#fcc419; } .bad { background:#ff6b6b; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .box h2 { margin:0 0 6px; font-size:1.1rem; } .box h4 { margin:12px 0 6px; font-size:.9rem; }
+  .shop { list-style:none; padding:0; margin:0; }
+  .shop li { padding:8px 4px; border-bottom:1px solid #f3f3f3; font-size:.9rem; }
+  .shop label { display:flex; align-items:center; gap:10px; margin:0; font-weight:600; }
+  .shop input { width:22px; height:22px; flex:none; }
+  .shop li.done label { text-decoration:line-through; color:#aaa; }
+  .uses { color:#999; font-size:.72rem; margin:2px 0 0 32px; }
+  .flyer { border:1px solid #eee; border-radius:10px; padding:8px 10px; font-size:.85rem; margin-bottom:8px; }
+  .flyer ul { margin:4px 0 0; padding-left:18px; } .price { color:#e03131; }
+  .srcs a { display:block; font-size:.78rem; color:#555; margin:3px 0; word-break:break-all; }
+  .toolbar { display:flex; gap:8px; margin:0 0 12px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🍚 献立アプリ</h1>
+    <button class="icon-btn" id="openSettings" aria-label="設定">⚙️ 設定</button>
+  </header>
+  <p class="sub">土日の晩御飯を一汁三菜で決めます（Gemini 無料枠）</p>
+  <div class="prio"><span>① 使いたい材料</span><span>② チラシの特売品</span><span>③ 栄養バランス</span></div>
+
+  <div id="form">
+    <div class="card">
+      <label for="want">使いたい材料 <span class="hint">任意・「、」や改行で区切る</span></label>
+      <textarea id="want" placeholder="例）豚肉、玉ねぎ、キャベツ半分"></textarea>
+      <label for="addr">住所 <span class="hint">任意・近所のチラシを調べます</span></label>
+      <input id="addr" placeholder="例）東京都世田谷区三軒茶屋" autocomplete="street-address">
+      <div class="row">
+        <div class="s"><label for="people">人数</label><input id="people" type="number" inputmode="numeric" min="1" max="10" value="2"></div>
+        <div><label for="avoid">避けたい食材 <span class="hint">任意</span></label><input id="avoid" placeholder="例）えび、セロリ"></div>
+      </div>
+    </div>
+    <div class="card target">対象日：<b id="satL"></b> と <b id="sunL"></b> の晩御飯</div>
+    <button class="go" id="go">🔍 献立を決める</button>
+  </div>
+
+  <div id="status"></div>
+  <div id="result"></div>
+</div>
+
+<dialog id="settings">
+  <div class="dlg">
+    <h2>⚙️ 設定</h2>
+    <label for="apiKey">Gemini APIキー</label>
+    <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off">
+    <div class="row" style="margin-top:6px">
+      <div><button class="btn2" id="showKey" type="button">表示</button> <button class="btn2" id="testKey" type="button">キーを確認</button></div>
+    </div>
+    <label for="model">使うモデル <span class="hint">キー確認で一覧を取得</span></label>
+    <select id="model"><option value="gemini-2.5-flash">gemini-2.5-flash</option></select>
+    <p id="keyMsg" class="note"></p>
+    <details>
+      <summary style="font-weight:600;font-size:.9rem;margin-top:8px">🔑 APIキーの取り方（無料）</summary>
+      <ol>
+        <li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio の APIキーのページ</a>を開き、Googleアカウントでログイン</li>
+        <li>初回は利用規約に同意</li>
+        <li>「APIキーを作成」（Create API key）を押す</li>
+        <li>表示された <b>AIza…</b> で始まる文字列をコピーして、上の欄に貼り付け</li>
+        <li>「キーを確認」を押し、OKと出れば完了</li>
+      </ol>
+      <p>お支払い情報を登録しなければ、無料枠の範囲でしか動かず料金はかかりません。無料枠には1分・1日あたりの回数上限があります。</p>
+    </details>
+    <div class="warn">APIキーはこのスマホのブラウザ内にだけ保存され、Google以外には送信されません。キーは他人に見せないでください。無料枠では、入力内容がGoogleのサービス改善に使われる場合があります。</div>
+    <div class="actions">
+      <button class="btn2" id="closeSettings" type="button">閉じる</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LS = { key:"kondate.apiKey", model:"kondate.model", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
+const API = "https://generativelanguage.googleapis.com/v1beta";
+const WD = ["日","月","火","水","木","金","土"];
+const fmt = (d) => `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`;
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const r1 = (n) => Math.round(n * 10) / 10;
+const safeUrl = (u) => (/^https?:\/\//.test(u || "") ? u : "");
+
+// ---- 対象の土日 ----
+const today = new Date(); today.setHours(0,0,0,0);
+const sat = new Date(today); const dow = today.getDay();
+if (dow === 0) sat.setDate(today.getDate() - 1); else sat.setDate(today.getDate() + (6 - dow));
+const sun = new Date(sat); sun.setDate(sat.getDate() + 1);
+$("satL").textContent = fmt(sat); $("sunL").textContent = fmt(sun);
+
+// ---- 保存値の復元 ----
+try {
+  const f = JSON.parse(localStorage.getItem(LS.form) || "{}");
+  for (const k of ["want","addr","people","avoid"]) if (f[k] != null) $(k).value = f[k];
+} catch {}
+$("apiKey").value = localStorage.getItem(LS.key) || "";
+const savedModel = localStorage.getItem(LS.model);
+if (savedModel) { $("model").innerHTML = `<option>${esc(savedModel)}</option>`; }
+
+// ---- 設定ダイアログ ----
+const dlg = $("settings");
+$("openSettings").onclick = () => dlg.showModal();
+$("closeSettings").onclick = () => { saveSettings(); dlg.close(); };
+$("showKey").onclick = () => { const i = $("apiKey"); i.type = i.type === "password" ? "text" : "password"; };
+$("model").onchange = saveSettings;
+function saveSettings() {
+  localStorage.setItem(LS.key, $("apiKey").value.trim());
+  localStorage.setItem(LS.model, $("model").value);
+}
+function modelScore(name) {
+  const m = name.match(/gemini-(\d+(?:\.\d+)?)/); if (!m) return -1;
+  let s = parseFloat(m[1]) * 10;
+  if (/flash/.test(name) && !/lite/.test(name)) s += 3; else if (/lite/.test(name)) s += 1;
+  if (/pro/.test(name)) s += 0.5; // pro は無料枠が狭いので flash を優先
+  if (/preview|exp/.test(name)) s -= 2;
+  return s;
+}
+$("testKey").onclick = async () => {
+  saveSettings();
+  const key = $("apiKey").value.trim();
+  if (!key) { $("keyMsg").textContent = "APIキーを入力してください"; return; }
+  $("keyMsg").textContent = "確認中…";
+  try {
+    const res = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || res.status);
+    const names = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map((m) => m.name.replace(/^models\//, ""))
+      .filter((n) => /^gemini-\d/.test(n) && !/(tts|image|embed|live|audio|vision|thinking|computer|robotics|nano)/.test(n))
+      .sort((a, b) => modelScore(b) - modelScore(a));
+    if (!names.length) throw new Error("使えるモデルが見つかりませんでした");
+    const keep = names.includes(localStorage.getItem(LS.model)) ? localStorage.getItem(LS.model) : names[0];
+    $("model").innerHTML = names.map((n) => `<option ${n === keep ? "selected" : ""}>${esc(n)}</option>`).join("");
+    saveSettings();
+    $("keyMsg").textContent = `✅ OK（${names.length}モデル利用可・「${keep}」を使用）`;
+  } catch (e) {
+    $("keyMsg").textContent = "❌ キーを確認できませんでした: " + e.message;
+  }
+};
+
+// ---- プロンプト ----
+const list = (v) => v.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean);
+function buildPrompt(p) {
+  const month = sat.getMonth() + 1;
+  return `あなたは日本の家庭料理の献立プランナーです。次の条件で ${iso(sat)}（土）と ${iso(sun)}（日）の晩御飯の献立を決めてください。
+
+# 範囲
+- 各日：ご飯 + 汁物1品・主菜1品・副菜2品（一汁三菜）。ご飯は料理に含めない。
+- 2日間で主菜の主なたんぱく源（肉・魚・卵/大豆）と調理法を重ねない。汁物の味も変える。
+- 分量は ${p.people}人分。
+
+# 優先順位（上ほど強い）
+1. 使いたい材料：${p.want.length ? p.want.join("、") + "。すべて2日間のどこかで必ず使う。使えない場合は flyerNote に理由を書く。" : "指定なし"}
+2. チラシの特売品：${p.addr ? `「${p.addr}」付近のスーパーのチラシ・特売情報（トクバイ tokubai.co.jp、Shufoo! など）をGoogle検索で調べ、対象の土日に安い食材を優先して使う。見つかった店名・品名・価格・URLを flyers に書く。価格は検索で確認できたものだけにし、創作しない。見つからない場合は ${month}月が旬の食材で代用し、そのことを flyerNote に書く。` : `住所の指定がないのでチラシは調べず、${month}月が旬の食材を優先する。flyerNote にその旨を書く。`}
+3. 栄養バランス：晩御飯1人分（ご飯150g込み）の目安はエネルギー600〜800kcal、たんぱく質20〜35g、脂質15〜25g、食塩3.0g以下、食物繊維6g以上、野菜120g以上。
+${p.avoid.length ? `\n# 絶対に使わない食材\n${p.avoid.join("、")}\n` : ""}
+# レシピ
+- 料理ごとに、実在するレシピページをGoogle検索で探し recipeUrl に書く（クラシル、白ごはん.com、キッコーマン ホームクッキング、味の素パーク、Nadia、デリッシュキッチン、オレンジページ等）。検索で確認できなかったら recipeUrl は空文字 "" にする。URLを推測で作らない。
+- 栄養素は1人分の kcal・protein(g)・fat(g)・carbs(g)・salt(g)・fiber(g)。レシピに記載があればその値で nutritionSource は "recipe"、なければ推定して "estimate"。
+
+# 出力
+説明文は書かず、次の形のJSONだけを \`\`\`json と \`\`\` で囲んで出力する。
+ingredients[].source は want（使いたい材料）/ sale（チラシ特売）/ seasonal（旬）/ buy（通常購入）/ pantry（調味料など家にある想定）のどれか。role は 汁物 / 主菜 / 副菜。各日4品。
+
+\`\`\`json
+{
+  "flyerNote": "どのチラシを調べたか、または調べられなかった理由",
+  "flyers": [ { "store": "店名", "url": "https://...", "period": "12/26〜12/27", "items": [ { "name": "品名", "price": "198円" } ] } ],
+  "days": [
+    { "label": "${fmt(sat)}", "theme": "その日のテーマ",
+      "dishes": [
+        { "role": "主菜", "name": "料理名", "recipeUrl": "https://...", "recipeSite": "サイト名",
+          "ingredients": [ { "name": "食材名", "amount": "分量", "source": "want", "note": "特売価格など（任意）" } ],
+          "nutrition": { "kcal": 0, "protein": 0, "fat": 0, "carbs": 0, "salt": 0, "fiber": 0 },
+          "nutritionSource": "estimate", "reason": "この料理を選んだ理由（短く）" }
+      ] },
+    { "label": "${fmt(sun)}", "theme": "...", "dishes": [] }
+  ]
+}
+\`\`\``;
+}
+
+// ---- 実行 ----
+let timer = null;
+function setStatus(html) { $("status").innerHTML = html; }
+$("go").onclick = async () => {
+  const key = localStorage.getItem(LS.key);
+  if (!key) { dlg.showModal(); $("keyMsg").textContent = "最初にAPIキーを設定してください"; return; }
+  const p = { want: list($("want").value), addr: $("addr").value.trim(),
+              people: Math.max(1, parseInt($("people").value || "2", 10)), avoid: list($("avoid").value) };
+  localStorage.setItem(LS.form, JSON.stringify({ want: $("want").value, addr: p.addr, people: p.people, avoid: $("avoid").value }));
+  const model = localStorage.getItem(LS.model) || "gemini-2.5-flash";
+
+  $("go").disabled = true; $("result").innerHTML = "";
+  const t0 = Date.now();
+  const tick = () => setStatus(`<div class="spinner"></div><div class="status">検索して献立を考えています… ${Math.round((Date.now()-t0)/1000)}秒<br><small>チラシ・レシピを調べるので1〜2分かかります</small></div>`);
+  tick(); timer = setInterval(tick, 1000);
+  try {
+    const res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: buildPrompt(p) }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.7 },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw apiError(res.status, data);
+    const cand = data.candidates?.[0];
+    const text = (cand?.content?.parts || []).map((x) => x.text || "").join("");
+    if (!text) throw new Error("AIから回答がありませんでした（" + (cand?.finishReason || "理由不明") + "）。もう一度お試しください。");
+    const plan = parsePlan(text);
+    plan.createdAt = iso(today); plan.servings = p.people; plan.address = p.addr;
+    plan.wantIngredients = p.want; plan.avoid = p.avoid; plan.model = model;
+    plan.sources = (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean);
+    localStorage.setItem(LS.last, JSON.stringify(plan));
+    localStorage.removeItem(LS.shop);
+    setStatus(""); render(plan);
+    $("result").scrollIntoView({ behavior: "smooth" });
+  } catch (e) {
+    setStatus(`<div class="err">${esc(e.message)}</div><div class="status"><button class="btn2" onclick="document.getElementById('go').click()">もう一度試す</button></div>`);
+  } finally {
+    clearInterval(timer); $("go").disabled = false;
+  }
+};
+function apiError(status, data) {
+  const msg = data?.error?.message || "";
+  if (status === 429) return new Error("無料枠の回数上限に達しました。少し時間をおくか、明日もう一度お試しください。\n(" + msg + ")");
+  if (status === 400 && /API key/i.test(msg)) return new Error("APIキーが正しくありません。⚙️設定で確認してください。");
+  if (status === 403) return new Error("このAPIキーでは利用できません。⚙️設定でキーを確認してください。\n(" + msg + ")");
+  if (status === 404) return new Error("モデルが見つかりません。⚙️設定で「キーを確認」を押してモデルを選び直してください。");
+  return new Error(`エラー（${status}）: ${msg}`);
+}
+function parsePlan(text) {
+  let s = (text.match(/```json\s*([\s\S]*?)```/) || [])[1];
+  if (!s) { const a = text.indexOf("{"), b = text.lastIndexOf("}"); if (a >= 0 && b > a) s = text.slice(a, b + 1); }
+  try { const j = JSON.parse(s); if (!Array.isArray(j.days)) throw 0; return j; }
+  catch { throw new Error("AIの回答を読み取れませんでした。もう一度お試しください。\n\n--- 回答 ---\n" + text.slice(0, 1500)); }
+}
+
+// ---- 表示 ----
+const RICE = { kcal:234, protein:3.8, fat:0.5, carbs:55.7, salt:0, fiber:2.3 };
+const KEYS = [
+  { k:"kcal", label:"エネルギー", unit:"kcal", min:600, max:800 },
+  { k:"protein", label:"たんぱく質", unit:"g", min:20, max:35 },
+  { k:"fat", label:"脂質", unit:"g", min:15, max:25 },
+  { k:"carbs", label:"炭水化物", unit:"g", min:80, max:120 },
+  { k:"salt", label:"食塩相当量", unit:"g", min:0, max:3.0 },
+  { k:"fiber", label:"食物繊維", unit:"g", min:6, max:null },
+];
+const ROLE_ORDER = { 主菜:1, 副菜:2, 汁物:3 };
+const SOURCE = { want:["使いたい材料","#2f9e44"], sale:["特売","#e03131"], seasonal:["旬","#1971c2"], buy:["購入","#868e96"], pantry:["家にある","#adb5bd"] };
+const searchUrl = (q) => `https://www.google.com/search?q=${encodeURIComponent(q + " レシピ")}`;
+
+function judge(def, v) {
+  if (def.max != null && v > def.max) return ["多め", def.k === "salt" ? "bad" : "warn2"];
+  if (def.min && v < def.min) return ["少なめ", "warn2"];
+  return ["OK", "ok"];
+}
+function dishHtml(d) {
+  const n = d.nutrition || {}; const url = safeUrl(d.recipeUrl);
+  let host = ""; try { host = url ? new URL(url).hostname : ""; } catch {}
+  const ing = (d.ingredients || []).map((i) => {
+    const [tag, color] = SOURCE[i.source] || SOURCE.buy;
+    return `<li><span class="tag" style="background:${color}">${tag}</span>${esc(i.name)} <span class="amt">${esc(i.amount)}</span>${i.note ? ` <span class="note">${esc(i.note)}</span>` : ""}</li>`;
+  }).join("");
+  const nut = KEYS.map((k) => `<span><small>${k.label}</small>${n[k.k] != null ? r1(Number(n[k.k])) : "-"}${k.unit}</span>`).join("");
+  return `<details class="dish">
+    <summary><span class="role role-${esc(d.role)}">${esc(d.role)}</span><span class="dname">${esc(d.name)}</span><span class="dkcal">${n.kcal != null ? Math.round(n.kcal) + "kcal" : ""}</span></summary>
+    <div class="dbody">
+      ${d.reason ? `<p class="reason">💡 ${esc(d.reason)}</p>` : ""}
+      <ul class="ing">${ing}</ul>
+      <div class="nut">${nut}</div>
+      <div class="src">${d.nutritionSource === "recipe" ? "栄養価：レシピ記載値" : "栄養価：AIの推定"}・1人分</div>
+      <div class="links">
+        ${url ? `<a class="main" href="${esc(url)}" target="_blank" rel="noopener">📖 レシピを見る（${esc(d.recipeSite || host)}）</a>` : ""}
+        <a class="alt" href="${searchUrl(d.name)}" target="_blank" rel="noopener">🔍 ${url ? "ほかのレシピを探す" : "レシピを検索する"}</a>
+      </div>
+    </div>
+  </details>`;
+}
+function dayHtml(day) {
+  const dishes = [...(day.dishes || [])].sort((a, b) => (ROLE_ORDER[a.role] || 9) - (ROLE_ORDER[b.role] || 9));
+  const tot = { ...RICE };
+  for (const d of dishes) for (const k of KEYS) tot[k.k] += Number(d.nutrition?.[k.k] || 0);
+  const rows = KEYS.map((k) => {
+    const v = r1(tot[k.k]); const [j, cls] = judge(k, v);
+    const ref = k.max == null ? `${k.min}以上` : k.min ? `${k.min}〜${k.max}` : `${k.max}以下`;
+    return `<tr><th>${k.label}</th><td class="v">${v}${k.unit}</td><td class="ref">目安 ${ref}</td><td><span class="j ${cls}">${j}</span></td></tr>`;
+  }).join("");
+  return `<section class="day">
+    <h2>${esc(day.label)}<small>${esc(day.theme || "")}</small></h2>
+    <div class="menu">🍚 ご飯 ／ ${dishes.map((d) => esc(d.name)).join(" ／ ")}</div>
+    ${dishes.map(dishHtml).join("")}
+    <div class="total"><h4>この日の合計（1人分・ご飯150g込み）</h4><table>${rows}</table></div>
+  </section>`;
+}
+function shoppingHtml(plan) {
+  const map = new Map();
+  for (const day of plan.days || []) for (const d of day.dishes || []) for (const i of d.ingredients || []) {
+    if (i.source === "pantry") continue;
+    const key = String(i.name || "").trim(); if (!key) continue;
+    if (!map.has(key)) map.set(key, { name:key, source:i.source, uses:[], note:i.note });
+    map.get(key).uses.push(`${String(day.label).replace(/（.*/, "")} ${d.name}：${i.amount}`);
+  }
+  const checked = new Set(JSON.parse(localStorage.getItem(LS.shop) || "[]"));
+  const groups = { want:[], sale:[], seasonal:[], buy:[] };
+  for (const v of map.values()) (groups[v.source] || groups.buy).push(v);
+  const titles = { want:"使いたい材料（家にあるもの）", sale:"特売品", seasonal:"旬の食材", buy:"その他" };
+  return Object.entries(groups).filter(([, a]) => a.length).map(([s, a]) =>
+    `<h4><span class="tag" style="background:${SOURCE[s][1]}">${SOURCE[s][0]}</span>${titles[s]}</h4><ul class="shop">${a.map((v) =>
+      `<li class="${checked.has(v.name) ? "done" : ""}"><label><input type="checkbox" data-name="${esc(v.name)}" ${checked.has(v.name) ? "checked" : ""}>${esc(v.name)}</label>${v.note ? `<div class="uses">${esc(v.note)}</div>` : ""}<div class="uses">${v.uses.map(esc).join("<br>")}</div></li>`).join("")}</ul>`).join("");
+}
+function render(plan) {
+  const flyers = (plan.flyers || []).map((s) => {
+    const u = safeUrl(s.url);
+    return `<div class="flyer"><b>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(s.store)}</a>` : esc(s.store)}</b> <span class="note">${esc(s.period || "")}</span><ul>${(s.items || []).map((i) => `<li>${esc(i.name)} <b class="price">${esc(i.price)}</b></li>`).join("")}</ul></div>`;
+  }).join("");
+  const srcs = (plan.sources || []).slice(0, 15).map((w) => `<a href="${esc(safeUrl(w.uri))}" target="_blank" rel="noopener">・${esc(w.title || w.uri)}</a>`).join("");
+  $("result").innerHTML = `
+    <div class="toolbar">
+      <button class="btn2" id="again">🔄 別の献立にする</button>
+      <span class="note" style="align-self:center">${esc(plan.createdAt)} 作成・${esc(plan.servings)}人分</span>
+    </div>
+    ${(plan.days || []).map(dayHtml).join("")}
+    <div class="box"><h2>🛒 買い物リスト</h2><p class="note">${esc(plan.servings)}人分・2日分。調味料など家にある想定のものは除いています</p>${shoppingHtml(plan)}</div>
+    <div class="box"><h2>🗞️ チラシ</h2>${plan.flyerNote ? `<p class="note">${esc(plan.flyerNote)}</p>` : ""}${flyers || ""}</div>
+    ${srcs ? `<div class="box srcs"><h2>🔗 AIが調べたページ</h2>${srcs}</div>` : ""}
+    <p class="note" style="text-align:center">献立・栄養価は AI（${esc(plan.model || "Gemini")}）が作成したものです。アレルギーなどは必ずご自身で確認してください。</p>`;
+  $("again").onclick = () => { window.scrollTo({ top:0, behavior:"smooth" }); $("go").click(); };
+  $("result").querySelectorAll(".shop input").forEach((cb) => cb.onchange = () => {
+    const set = new Set(JSON.parse(localStorage.getItem(LS.shop) || "[]"));
+    cb.checked ? set.add(cb.dataset.name) : set.delete(cb.dataset.name);
+    localStorage.setItem(LS.shop, JSON.stringify([...set]));
+    cb.closest("li").classList.toggle("done", cb.checked);
+  });
+}
+
+// 前回の結果を表示
+try { const last = JSON.parse(localStorage.getItem(LS.last) || "null"); if (last) render(last); } catch {}
+if (!localStorage.getItem(LS.key)) setStatus(`<div class="status">はじめに右上の <b>⚙️ 設定</b> で Gemini APIキーを登録してください</div>`);
+</script>
+</body>
+</html>
