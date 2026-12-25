@@ -151,8 +151,9 @@
 <script>
 const $ = (id) => document.getElementById(id);
 // ---- バージョン（直すたびに上げる）----
-const APP_VERSION = "1.3", APP_DATE = "2026-12-25";
+const APP_VERSION = "1.4", APP_DATE = "2026-12-26";
 const CHANGES = [
+  ["1.4", "検索なしに切り替わったとき、検索が使えなかった理由（エラー内容）を表示"],
   ["1.3", "画面にバージョンを表示"],
   ["1.2", "無料枠の上限エラー対策（Flash系を優先・別モデルで再試行・検索なしで作成）"],
   ["1.1", "モデルが見つからないときに自動で別のモデルを試す"],
@@ -321,11 +322,12 @@ $("go").onclick = async () => {
     // モデルが無い／検索に非対応／そのモデルの無料枠が0 なら、使えるモデルを順に試す。
     // 最後の手段として Google検索なしで1回試す。
     let candidates = [model], tried = new Set(), data = null, usedModel = model, listed = false;
-    let withSearch = true, lastErr = null;
+    let withSearch = true, lastErr = null, errLog = [], searchErrors = [];
     while (true) {
       let m = candidates.find((x) => !tried.has(x));
       if ((!m || tried.size >= 4) && withSearch) {
         withSearch = false; tried.clear();
+        searchErrors = errLog.slice();
         m = candidates.find((x) => !/pro/.test(x)) || candidates[0];
         phase = "検索なしで献立を考えています…";
         phaseSub = "Google検索つきは無料枠で使えなかったため、AIの知識だけで作ります";
@@ -340,6 +342,7 @@ $("go").onclick = async () => {
       if (res.ok) break;
       const msg = data?.error?.message || "";
       lastErr = apiError(res.status, data, m);
+      errLog.push(`${m}${withSearch ? "（検索つき）" : "（検索なし）"}：${res.status} ${msg}`);
       const retryable = res.status === 404 || res.status === 429 || res.status === 503 ||
         (res.status === 400 && /(model|search|tool|not supported|unsupported)/i.test(msg) && !/API key/i.test(msg));
       if (!retryable) throw lastErr;
@@ -356,7 +359,7 @@ $("go").onclick = async () => {
     if (!text) throw new Error("AIから回答がありませんでした（" + (cand?.finishReason || "理由不明") + "）。もう一度お試しください。");
     const plan = parsePlan(text);
     plan.createdAt = iso(today); plan.servings = p.people; plan.address = p.addr;
-    plan.wantIngredients = p.want; plan.avoid = p.avoid; plan.model = model; plan.noSearch = noSearch;
+    plan.wantIngredients = p.want; plan.avoid = p.avoid; plan.model = model; plan.noSearch = noSearch; plan.searchErrors = searchErrors;
     plan.sources = (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean);
     localStorage.setItem(LS.last, JSON.stringify(plan));
     localStorage.removeItem(LS.shop);
@@ -470,7 +473,7 @@ function render(plan) {
       <button class="btn2" id="again">🔄 別の献立にする</button>
       <span class="note" style="align-self:center">${esc(plan.createdAt)} 作成・${esc(plan.servings)}人分</span>
     </div>
-    ${plan.noSearch ? `<div class="warn" style="margin:0 0 12px">⚠️ 今回は無料枠でGoogle検索が使えなかったため、チラシは調べず旬の食材で作りました。レシピは各料理の「🔍 レシピを検索する」から探してください。</div>` : ""}
+    ${plan.noSearch ? `<div class="warn" style="margin:0 0 12px">⚠️ 今回は無料枠でGoogle検索が使えなかったため、チラシは調べず旬の食材で作りました。レシピは各料理の「🔍 レシピを検索する」から探してください。${(plan.searchErrors || []).length ? `<details style="margin-top:6px"><summary>検索が使えなかった理由（エラー内容）</summary><div style="white-space:pre-wrap;word-break:break-all;margin-top:4px">${plan.searchErrors.map(esc).join("\n\n")}</div></details>` : ""}</div>` : ""}
     ${(plan.days || []).map(dayHtml).join("")}
     <div class="box"><h2>🛒 買い物リスト</h2><p class="note">${esc(plan.servings)}人分・2日分。調味料など家にある想定のものは除いています</p>${shoppingHtml(plan)}</div>
     <div class="box"><h2>🗞️ チラシ</h2>${plan.flyerNote ? `<p class="note">${esc(plan.flyerNote)}</p>` : ""}${flyers || ""}</div>
