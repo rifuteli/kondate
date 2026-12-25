@@ -149,7 +149,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const LS = { key:"kondate.apiKey", model:"kondate.model", models:"kondate.models", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
+const LS = { key:"kondate.apiKey", model:"kondate.model2", models:"kondate.models2", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
 const API = "https://generativelanguage.googleapis.com/v1beta";
 const WD = ["日","月","火","水","木","金","土"];
 const fmt = (d) => `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`;
@@ -198,8 +198,9 @@ function modelScore(name) {
   const m = name.match(/gemini-(\d+(?:\.\d+)?)/); if (!m) return -1;
   let s = parseFloat(m[1]) * 10;
   if (/flash/.test(name) && !/lite/.test(name)) s += 3; else if (/lite/.test(name)) s += 1;
-  if (/pro/.test(name)) s += 0.5; // pro は無料枠が狭いので flash を優先
-  if (/preview|exp/.test(name)) s -= 2;
+  if (/pro/.test(name)) s -= 100; // pro は無料枠が無い／狭いことが多いので最後に回す
+  if (/preview|exp/.test(name)) s -= 12; // プレビュー版は無料枠が無いことがあるので安定版を優先
+  if (/-\d{3}$|latest/.test(name)) s -= 0.5; // 同じモデルの別名は後ろに
   return s;
 }
 // キーで使えるモデル一覧を取得し、おすすめ順に並べる
@@ -237,8 +238,15 @@ $("testKey").onclick = async () => {
 
 // ---- プロンプト ----
 const list = (v) => v.split(/[、,，\n]/).map((x) => x.trim()).filter(Boolean);
-function buildPrompt(p) {
+function buildPrompt(p, withSearch = true) {
   const month = sat.getMonth() + 1;
+  if (!withSearch) p = { ...p, addr: "" }; // 検索できないのでチラシは調べない
+  const noSearchNote = withSearch ? "" : `
+# 重要：今回はGoogle検索が使えません
+- チラシは調べず、${month}月が旬の食材を優先する。flyerNote には「検索なしのため旬の食材で作成」と書く。flyers は空配列。
+- recipeUrl は必ず空文字 "" にする（URLを書かない）。recipeSite も空文字。
+- 栄養素はすべて推定で、nutritionSource は "estimate"。
+`;
   return `あなたは日本の家庭料理の献立プランナーです。次の条件で ${iso(sat)}（土）と ${iso(sun)}（日）の晩御飯の献立を決めてください。
 
 # 範囲
@@ -250,7 +258,7 @@ function buildPrompt(p) {
 1. 使いたい材料：${p.want.length ? p.want.join("、") + "。すべて2日間のどこかで必ず使う。使えない場合は flyerNote に理由を書く。" : "指定なし"}
 2. チラシの特売品：${p.addr ? `「${p.addr}」付近のスーパーのチラシ・特売情報（トクバイ tokubai.co.jp、Shufoo! など）をGoogle検索で調べ、対象の土日に安い食材を優先して使う。見つかった店名・品名・価格・URLを flyers に書く。価格は検索で確認できたものだけにし、創作しない。見つからない場合は ${month}月が旬の食材で代用し、そのことを flyerNote に書く。` : `住所の指定がないのでチラシは調べず、${month}月が旬の食材を優先する。flyerNote にその旨を書く。`}
 3. 栄養バランス：晩御飯1人分（ご飯150g込み）の目安はエネルギー600〜800kcal、たんぱく質20〜35g、脂質15〜25g、食塩3.0g以下、食物繊維6g以上、野菜120g以上。
-${p.avoid.length ? `\n# 絶対に使わない食材\n${p.avoid.join("、")}\n` : ""}
+${p.avoid.length ? `\n# 絶対に使わない食材\n${p.avoid.join("、")}\n` : ""}${noSearchNote}
 # レシピ
 - 料理ごとに、実在するレシピページをGoogle検索で探し recipeUrl に書く（クラシル、白ごはん.com、キッコーマン ホームクッキング、味の素パーク、Nadia、デリッシュキッチン、オレンジページ等）。検索で確認できなかったら recipeUrl は空文字 "" にする。URLを推測で作らない。
 - 栄養素は1人分の kcal・protein(g)・fat(g)・carbs(g)・salt(g)・fiber(g)。レシピに記載があればその値で nutritionSource は "recipe"、なければ推定して "estimate"。
@@ -290,30 +298,43 @@ $("go").onclick = async () => {
 
   $("go").disabled = true; $("result").innerHTML = "";
   const t0 = Date.now();
-  const tick = () => setStatus(`<div class="spinner"></div><div class="status">検索して献立を考えています… ${Math.round((Date.now()-t0)/1000)}秒<br><small>チラシ・レシピを調べるので1〜2分かかります</small></div>`);
+  let phase = "検索して献立を考えています…", phaseSub = "チラシ・レシピを調べるので1〜2分かかります";
+  const tick = () => setStatus(`<div class="spinner"></div><div class="status">${phase} ${Math.round((Date.now()-t0)/1000)}秒<br><small>${phaseSub}</small></div>`);
   tick(); timer = setInterval(tick, 1000);
   try {
-    const body = JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: buildPrompt(p) }] }],
-      tools: [{ google_search: {} }],
+    const makeBody = (withSearch) => JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: buildPrompt(p, withSearch) }] }],
+      ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
       generationConfig: { temperature: 0.7 },
     });
-    // モデルが無い／検索に非対応なら、使えるモデルを順に試す
+    // モデルが無い／検索に非対応／そのモデルの無料枠が0 なら、使えるモデルを順に試す。
+    // 最後の手段として Google検索なしで1回試す。
     let candidates = [model], tried = new Set(), data = null, usedModel = model, listed = false;
+    let withSearch = true, lastErr = null;
     while (true) {
-      const m = candidates.find((x) => !tried.has(x));
-      if (!m) throw new Error("使えるモデルが見つかりませんでした。⚙️設定で「キーを確認」を押してから、もう一度お試しください。");
+      let m = candidates.find((x) => !tried.has(x));
+      if ((!m || tried.size >= 4) && withSearch) {
+        withSearch = false; tried.clear();
+        m = candidates.find((x) => !/pro/.test(x)) || candidates[0];
+        phase = "検索なしで献立を考えています…";
+        phaseSub = "Google検索つきは無料枠で使えなかったため、AIの知識だけで作ります";
+      } else if (!m || tried.size >= 4) {
+        throw lastErr || new Error("使えるモデルが見つかりませんでした。⚙️設定で「キーを確認」を押してから、もう一度お試しください。");
+      }
       tried.add(m); usedModel = m;
       const res = await fetch(`${API}/models/${encodeURIComponent(m)}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body,
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: makeBody(withSearch),
       });
       data = await res.json();
       if (res.ok) break;
       const msg = data?.error?.message || "";
-      const modelProblem = res.status === 404 || (res.status === 400 && /(model|search|tool|not supported|unsupported)/i.test(msg) && !/API key/i.test(msg));
-      if (!modelProblem || tried.size >= 5) throw apiError(res.status, data);
+      lastErr = apiError(res.status, data, m);
+      const retryable = res.status === 404 || res.status === 429 || res.status === 503 ||
+        (res.status === 400 && /(model|search|tool|not supported|unsupported)/i.test(msg) && !/API key/i.test(msg));
+      if (!retryable) throw lastErr;
       if (!listed) { candidates = candidates.concat(await fetchModels(key)); listed = true; }
     }
+    const noSearch = !withSearch;
     if (usedModel !== model) {
       localStorage.setItem(LS.model, usedModel);
       fillModelSelect(JSON.parse(localStorage.getItem(LS.models) || "[]"), usedModel);
@@ -324,7 +345,7 @@ $("go").onclick = async () => {
     if (!text) throw new Error("AIから回答がありませんでした（" + (cand?.finishReason || "理由不明") + "）。もう一度お試しください。");
     const plan = parsePlan(text);
     plan.createdAt = iso(today); plan.servings = p.people; plan.address = p.addr;
-    plan.wantIngredients = p.want; plan.avoid = p.avoid; plan.model = model;
+    plan.wantIngredients = p.want; plan.avoid = p.avoid; plan.model = model; plan.noSearch = noSearch;
     plan.sources = (cand.groundingMetadata?.groundingChunks || []).map((c) => c.web).filter(Boolean);
     localStorage.setItem(LS.last, JSON.stringify(plan));
     localStorage.removeItem(LS.shop);
@@ -336,9 +357,12 @@ $("go").onclick = async () => {
     clearInterval(timer); $("go").disabled = false;
   }
 };
-function apiError(status, data) {
+function apiError(status, data, model) {
   const msg = data?.error?.message || "";
-  if (status === 429) return new Error("無料枠の回数上限に達しました。少し時間をおくか、明日もう一度お試しください。\n(" + msg + ")");
+  if (status === 429) {
+    if (/limit:\s*0\b/.test(msg)) return new Error(`このAPIキーの無料枠では、使えるモデルが見つかりませんでした（${model || ""}）。\n(` + msg + ")");
+    return new Error("無料枠の回数上限に達しました。1分ほど待つか、明日もう一度お試しください。\n(" + msg + ")");
+  }
   if (status === 400 && /API key/i.test(msg)) return new Error("APIキーが正しくありません。⚙️設定で確認してください。");
   if (status === 403) return new Error("このAPIキーでは利用できません。⚙️設定でキーを確認してください。\n(" + msg + ")");
   if (status === 404) return new Error("モデルが見つかりません。⚙️設定で「キーを確認」を押してモデルを選び直してください。\n(" + msg + ")");
@@ -435,6 +459,7 @@ function render(plan) {
       <button class="btn2" id="again">🔄 別の献立にする</button>
       <span class="note" style="align-self:center">${esc(plan.createdAt)} 作成・${esc(plan.servings)}人分</span>
     </div>
+    ${plan.noSearch ? `<div class="warn" style="margin:0 0 12px">⚠️ 今回は無料枠でGoogle検索が使えなかったため、チラシは調べず旬の食材で作りました。レシピは各料理の「🔍 レシピを検索する」から探してください。</div>` : ""}
     ${(plan.days || []).map(dayHtml).join("")}
     <div class="box"><h2>🛒 買い物リスト</h2><p class="note">${esc(plan.servings)}人分・2日分。調味料など家にある想定のものは除いています</p>${shoppingHtml(plan)}</div>
     <div class="box"><h2>🗞️ チラシ</h2>${plan.flyerNote ? `<p class="note">${esc(plan.flyerNote)}</p>` : ""}${flyers || ""}</div>
