@@ -96,7 +96,7 @@
     <h1>🍚 献立アプリ</h1>
     <button class="icon-btn" id="openSettings" aria-label="設定">⚙️ 設定</button>
   </header>
-  <p class="sub">土日の晩御飯を一汁三菜で決めます（Gemini 無料枠）</p>
+  <p class="sub">土日の晩御飯を一汁三菜で決めます（Gemini 無料枠）<span id="ver" style="margin-left:6px;background:#eee;border-radius:6px;padding:1px 6px;font-size:.75rem;color:#555"></span></p>
   <div class="prio"><span>① 使いたい材料</span><span>② チラシの特売品</span><span>③ 栄養バランス</span></div>
 
   <div id="form">
@@ -141,6 +141,7 @@
       <p>お支払い情報を登録しなければ、無料枠の範囲でしか動かず料金はかかりません。無料枠には1分・1日あたりの回数上限があります。</p>
     </details>
     <div class="warn">APIキーはこのスマホのブラウザ内にだけ保存され、Google以外には送信されません。キーは他人に見せないでください。無料枠では、入力内容がGoogleのサービス改善に使われる場合があります。</div>
+    <p class="note" id="verInfo" style="margin-top:10px"></p>
     <div class="actions">
       <button class="btn2" id="closeSettings" type="button">閉じる</button>
     </div>
@@ -149,6 +150,16 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+// ---- バージョン（直すたびに上げる）----
+const APP_VERSION = "1.3", APP_DATE = "2026-12-25";
+const CHANGES = [
+  ["1.3", "画面にバージョンを表示"],
+  ["1.2", "無料枠の上限エラー対策（Flash系を優先・別モデルで再試行・検索なしで作成）"],
+  ["1.1", "モデルが見つからないときに自動で別のモデルを試す"],
+  ["1.0", "最初の版"],
+];
+$("ver").textContent = `v${APP_VERSION}`;
+$("verInfo").innerHTML = `バージョン <b>v${APP_VERSION}</b>（${APP_DATE}）<br>` + CHANGES.map(([v, t]) => `v${v}：${t}`).join("<br>");
 const LS = { key:"kondate.apiKey", model:"kondate.model2", models:"kondate.models2", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
 const API = "https://generativelanguage.googleapis.com/v1beta";
 const WD = ["日","月","火","水","木","金","土"];
