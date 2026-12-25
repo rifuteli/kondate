@@ -149,7 +149,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const LS = { key:"kondate.apiKey", model:"kondate.model", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
+const LS = { key:"kondate.apiKey", model:"kondate.model", models:"kondate.models", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
 const API = "https://generativelanguage.googleapis.com/v1beta";
 const WD = ["日","月","火","水","木","金","土"];
 const fmt = (d) => `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`;
@@ -172,12 +172,22 @@ try {
 } catch {}
 $("apiKey").value = localStorage.getItem(LS.key) || "";
 const savedModel = localStorage.getItem(LS.model);
-if (savedModel) { $("model").innerHTML = `<option>${esc(savedModel)}</option>`; }
+try {
+  const savedList = JSON.parse(localStorage.getItem(LS.models) || "[]");
+  if (savedList.length) fillModelSelect(savedList, savedModel || savedList[0]);
+  else if (savedModel) $("model").innerHTML = `<option>${esc(savedModel)}</option>`;
+} catch {}
 
 // ---- 設定ダイアログ ----
 const dlg = $("settings");
 $("openSettings").onclick = () => dlg.showModal();
-$("closeSettings").onclick = () => { saveSettings(); dlg.close(); };
+$("closeSettings").onclick = async () => {
+  saveSettings(); dlg.close();
+  const key = $("apiKey").value.trim();
+  if (key && !localStorage.getItem(LS.models)) {
+    try { const names = await fetchModels(key); fillModelSelect(names, names[0]); saveSettings(); } catch {}
+  }
+};
 $("showKey").onclick = () => { const i = $("apiKey"); i.type = i.type === "password" ? "text" : "password"; };
 $("model").onchange = saveSettings;
 function saveSettings() {
@@ -192,23 +202,32 @@ function modelScore(name) {
   if (/preview|exp/.test(name)) s -= 2;
   return s;
 }
+// キーで使えるモデル一覧を取得し、おすすめ順に並べる
+async function fetchModels(key) {
+  const res = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || res.status);
+  const names = (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map((m) => m.name.replace(/^models\//, ""))
+    .filter((n) => /^gemini-\d/.test(n) && !/(tts|image|embed|live|audio|vision|thinking|computer|robotics|nano)/.test(n))
+    .sort((a, b) => modelScore(b) - modelScore(a));
+  if (!names.length) throw new Error("使えるモデルが見つかりませんでした");
+  localStorage.setItem(LS.models, JSON.stringify(names));
+  return names;
+}
+function fillModelSelect(names, keep) {
+  $("model").innerHTML = names.map((n) => `<option ${n === keep ? "selected" : ""}>${esc(n)}</option>`).join("");
+}
 $("testKey").onclick = async () => {
   saveSettings();
   const key = $("apiKey").value.trim();
   if (!key) { $("keyMsg").textContent = "APIキーを入力してください"; return; }
   $("keyMsg").textContent = "確認中…";
   try {
-    const res = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || res.status);
-    const names = (data.models || [])
-      .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
-      .map((m) => m.name.replace(/^models\//, ""))
-      .filter((n) => /^gemini-\d/.test(n) && !/(tts|image|embed|live|audio|vision|thinking|computer|robotics|nano)/.test(n))
-      .sort((a, b) => modelScore(b) - modelScore(a));
-    if (!names.length) throw new Error("使えるモデルが見つかりませんでした");
+    const names = await fetchModels(key);
     const keep = names.includes(localStorage.getItem(LS.model)) ? localStorage.getItem(LS.model) : names[0];
-    $("model").innerHTML = names.map((n) => `<option ${n === keep ? "selected" : ""}>${esc(n)}</option>`).join("");
+    fillModelSelect(names, keep);
     saveSettings();
     $("keyMsg").textContent = `✅ OK（${names.length}モデル利用可・「${keep}」を使用）`;
   } catch (e) {
@@ -267,24 +286,39 @@ $("go").onclick = async () => {
   const p = { want: list($("want").value), addr: $("addr").value.trim(),
               people: Math.max(1, parseInt($("people").value || "2", 10)), avoid: list($("avoid").value) };
   localStorage.setItem(LS.form, JSON.stringify({ want: $("want").value, addr: p.addr, people: p.people, avoid: $("avoid").value }));
-  const model = localStorage.getItem(LS.model) || "gemini-2.5-flash";
+  let model = localStorage.getItem(LS.model) || "gemini-2.5-flash";
 
   $("go").disabled = true; $("result").innerHTML = "";
   const t0 = Date.now();
   const tick = () => setStatus(`<div class="spinner"></div><div class="status">検索して献立を考えています… ${Math.round((Date.now()-t0)/1000)}秒<br><small>チラシ・レシピを調べるので1〜2分かかります</small></div>`);
   tick(); timer = setInterval(tick, 1000);
   try {
-    const res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: buildPrompt(p) }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.7 },
-      }),
+    const body = JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: buildPrompt(p) }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.7 },
     });
-    const data = await res.json();
-    if (!res.ok) throw apiError(res.status, data);
+    // モデルが無い／検索に非対応なら、使えるモデルを順に試す
+    let candidates = [model], tried = new Set(), data = null, usedModel = model, listed = false;
+    while (true) {
+      const m = candidates.find((x) => !tried.has(x));
+      if (!m) throw new Error("使えるモデルが見つかりませんでした。⚙️設定で「キーを確認」を押してから、もう一度お試しください。");
+      tried.add(m); usedModel = m;
+      const res = await fetch(`${API}/models/${encodeURIComponent(m)}:generateContent`, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body,
+      });
+      data = await res.json();
+      if (res.ok) break;
+      const msg = data?.error?.message || "";
+      const modelProblem = res.status === 404 || (res.status === 400 && /(model|search|tool|not supported|unsupported)/i.test(msg) && !/API key/i.test(msg));
+      if (!modelProblem || tried.size >= 5) throw apiError(res.status, data);
+      if (!listed) { candidates = candidates.concat(await fetchModels(key)); listed = true; }
+    }
+    if (usedModel !== model) {
+      localStorage.setItem(LS.model, usedModel);
+      fillModelSelect(JSON.parse(localStorage.getItem(LS.models) || "[]"), usedModel);
+    }
+    model = usedModel;
     const cand = data.candidates?.[0];
     const text = (cand?.content?.parts || []).map((x) => x.text || "").join("");
     if (!text) throw new Error("AIから回答がありませんでした（" + (cand?.finishReason || "理由不明") + "）。もう一度お試しください。");
@@ -307,7 +341,7 @@ function apiError(status, data) {
   if (status === 429) return new Error("無料枠の回数上限に達しました。少し時間をおくか、明日もう一度お試しください。\n(" + msg + ")");
   if (status === 400 && /API key/i.test(msg)) return new Error("APIキーが正しくありません。⚙️設定で確認してください。");
   if (status === 403) return new Error("このAPIキーでは利用できません。⚙️設定でキーを確認してください。\n(" + msg + ")");
-  if (status === 404) return new Error("モデルが見つかりません。⚙️設定で「キーを確認」を押してモデルを選び直してください。");
+  if (status === 404) return new Error("モデルが見つかりません。⚙️設定で「キーを確認」を押してモデルを選び直してください。\n(" + msg + ")");
   return new Error(`エラー（${status}）: ${msg}`);
 }
 function parsePlan(text) {
