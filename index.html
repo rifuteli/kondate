@@ -151,8 +151,9 @@
 <script>
 const $ = (id) => document.getElementById(id);
 // ---- バージョン（直すたびに上げる）----
-const APP_VERSION = "1.4", APP_DATE = "2026-12-26";
+const APP_VERSION = "1.5", APP_DATE = "2026-12-26";
 const CHANGES = [
+  ["1.5", "検索つきは無料枠で使える Gemini 2.5 Flash 系を最初に試す（Gemini 3以降は無料枠で検索不可のため）"],
   ["1.4", "検索なしに切り替わったとき、検索が使えなかった理由（エラー内容）を表示"],
   ["1.3", "画面にバージョンを表示"],
   ["1.2", "無料枠の上限エラー対策（Flash系を優先・別モデルで再試行・検索なしで作成）"],
@@ -161,7 +162,9 @@ const CHANGES = [
 ];
 $("ver").textContent = `v${APP_VERSION}`;
 $("verInfo").innerHTML = `バージョン <b>v${APP_VERSION}</b>（${APP_DATE}）<br>` + CHANGES.map(([v, t]) => `v${v}：${t}`).join("<br>");
-const LS = { key:"kondate.apiKey", model:"kondate.model2", models:"kondate.models2", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
+// 無料枠で Google検索つきが使えると案内されているモデル（上から順に試す）
+const SEARCH_FREE = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.0-flash"];
+const LS = { key:"kondate.apiKey", searchModel:"kondate.searchModel", model:"kondate.model2", models:"kondate.models2", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
 const API = "https://generativelanguage.googleapis.com/v1beta";
 const WD = ["日","月","火","水","木","金","土"];
 const fmt = (d) => `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`;
@@ -221,9 +224,9 @@ async function fetchModels(key) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error?.message || res.status);
   const names = (data.models || [])
-    .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes("generateContent"))
     .map((m) => m.name.replace(/^models\//, ""))
-    .filter((n) => /^gemini-\d/.test(n) && !/(tts|image|embed|live|audio|vision|thinking|computer|robotics|nano)/.test(n))
+    .filter((n) => /^gemini-/.test(n) && !/(tts|image|embed|live|audio|vision|thinking|computer|robotics|nano|banana)/.test(n))
     .sort((a, b) => modelScore(b) - modelScore(a));
   if (!names.length) throw new Error("使えるモデルが見つかりませんでした");
   localStorage.setItem(LS.models, JSON.stringify(names));
@@ -319,40 +322,46 @@ $("go").onclick = async () => {
       ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
       generationConfig: { temperature: 0.7 },
     });
-    // モデルが無い／検索に非対応／そのモデルの無料枠が0 なら、使えるモデルを順に試す。
-    // 最後の手段として Google検索なしで1回試す。
-    let candidates = [model], tried = new Set(), data = null, usedModel = model, listed = false;
-    let withSearch = true, lastErr = null, errLog = [], searchErrors = [];
-    while (true) {
-      let m = candidates.find((x) => !tried.has(x));
-      if ((!m || tried.size >= 4) && withSearch) {
-        withSearch = false; tried.clear();
-        searchErrors = errLog.slice();
-        m = candidates.find((x) => !/pro/.test(x)) || candidates[0];
-        phase = "検索なしで献立を考えています…";
-        phaseSub = "Google検索つきは無料枠で使えなかったため、AIの知識だけで作ります";
-      } else if (!m || tried.size >= 4) {
-        throw lastErr || new Error("使えるモデルが見つかりませんでした。⚙️設定で「キーを確認」を押してから、もう一度お試しください。");
-      }
-      tried.add(m); usedModel = m;
+    // 1) Google検索つき：無料枠で検索が使えるのは主に Gemini 2.5 Flash 系（3以降は無料枠で検索不可）。
+    //    前回うまくいったモデル → 2.5 Flash 系 → 設定のモデル → 一覧の Flash 系 の順に試す。
+    // 2) どれもだめなら検索なしで、設定のモデル → 一覧 の順に試す。
+    let listedModels = [];
+    try { listedModels = await fetchModels(key); } catch {}
+    const uniq = (a) => [...new Set(a.filter(Boolean))];
+    const searchCands = uniq([localStorage.getItem(LS.searchModel), ...SEARCH_FREE, model,
+                              ...listedModels.filter((n) => /flash/.test(n))]).slice(0, 7);
+    const plainCands = uniq([model, ...listedModels]).slice(0, 4);
+    let data = null, usedModel = model, withSearch = true, lastErr = null, errLog = [], searchErrors = [];
+    const tryModel = async (m, search) => {
       const res = await fetch(`${API}/models/${encodeURIComponent(m)}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: makeBody(withSearch),
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: makeBody(search),
       });
-      data = await res.json();
-      if (res.ok) break;
-      const msg = data?.error?.message || "";
-      lastErr = apiError(res.status, data, m);
-      errLog.push(`${m}${withSearch ? "（検索つき）" : "（検索なし）"}：${res.status} ${msg}`);
-      const retryable = res.status === 404 || res.status === 429 || res.status === 503 ||
-        (res.status === 400 && /(model|search|tool|not supported|unsupported)/i.test(msg) && !/API key/i.test(msg));
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) return d;
+      const msg = d?.error?.message || "";
+      lastErr = apiError(res.status, d, m);
+      errLog.push(`${m}${search ? "（検索つき）" : "（検索なし）"}：${res.status} ${msg || "(詳細なし)"}`);
+      const retryable = res.status === 404 || res.status === 429 || res.status === 503 || res.status === 500 ||
+        (res.status === 400 && !/API key/i.test(msg)) || (res.status === 403 && !/API key/i.test(msg));
       if (!retryable) throw lastErr;
-      if (!listed) { candidates = candidates.concat(await fetchModels(key)); listed = true; }
+      return null;
+    };
+    for (const m of searchCands) {
+      phaseSub = `チラシ・レシピを調べるので1〜2分かかります（${m}）`;
+      data = await tryModel(m, true);
+      if (data) { usedModel = m; localStorage.setItem(LS.searchModel, m); break; }
+    }
+    if (!data) {
+      withSearch = false; searchErrors = errLog.slice();
+      phase = "検索なしで献立を考えています…";
+      for (const m of plainCands) {
+        phaseSub = `Google検索つきは無料枠で使えなかったため、AIの知識だけで作ります（${m}）`;
+        data = await tryModel(m, false);
+        if (data) { usedModel = m; break; }
+      }
+      if (!data) throw lastErr || new Error("使えるモデルが見つかりませんでした。");
     }
     const noSearch = !withSearch;
-    if (usedModel !== model) {
-      localStorage.setItem(LS.model, usedModel);
-      fillModelSelect(JSON.parse(localStorage.getItem(LS.models) || "[]"), usedModel);
-    }
     model = usedModel;
     const cand = data.candidates?.[0];
     const text = (cand?.content?.parts || []).map((x) => x.text || "").join("");
