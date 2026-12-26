@@ -127,8 +127,12 @@
       <div><button class="btn2" id="showKey" type="button">表示</button> <button class="btn2" id="testKey" type="button">キーを確認</button></div>
     </div>
     <label for="model">使うモデル <span class="hint">キー確認で一覧を取得</span></label>
-    <select id="model"><option value="gemini-2.5-flash">gemini-2.5-flash</option></select>
+    <select id="model"><option value="gemini-4-hydrogen">gemini-4-hydrogen</option></select>
     <p id="keyMsg" class="note"></p>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:12px">
+      <input type="checkbox" id="useSearch" style="width:20px;height:20px;flex:none;margin-top:2px">
+      <span>Google検索つきを試す（チラシ・レシピを調べる）<br><span class="hint" style="margin:0">2026年12月時点、無料枠ではGoogle検索つきが使えないため、通常はOFFのままにしてください。お支払い情報を登録したキーなら使えます（有料）。</span></span>
+    </label>
     <details>
       <summary style="font-weight:600;font-size:.9rem;margin-top:8px">🔑 APIキーの取り方（無料）</summary>
       <ol>
@@ -151,8 +155,9 @@
 <script>
 const $ = (id) => document.getElementById(id);
 // ---- バージョン（直すたびに上げる）----
-const APP_VERSION = "1.5", APP_DATE = "2026-12-26";
+const APP_VERSION = "1.6", APP_DATE = "2026-12-26";
 const CHANGES = [
+  ["1.6", "無料枠で使えるモデル（Gemini 4 Hydrogen など）を優先。Google検索つきは設定でON/OFF（無料枠では不可のため既定OFF）。住所からチラシを探すボタンを追加"],
   ["1.5", "検索つきは無料枠で使える Gemini 2.5 Flash 系を最初に試す（Gemini 3以降は無料枠で検索不可のため）"],
   ["1.4", "検索なしに切り替わったとき、検索が使えなかった理由（エラー内容）を表示"],
   ["1.3", "画面にバージョンを表示"],
@@ -162,9 +167,7 @@ const CHANGES = [
 ];
 $("ver").textContent = `v${APP_VERSION}`;
 $("verInfo").innerHTML = `バージョン <b>v${APP_VERSION}</b>（${APP_DATE}）<br>` + CHANGES.map(([v, t]) => `v${v}：${t}`).join("<br>");
-// 無料枠で Google検索つきが使えると案内されているモデル（上から順に試す）
-const SEARCH_FREE = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.0-flash"];
-const LS = { key:"kondate.apiKey", searchModel:"kondate.searchModel", model:"kondate.model2", models:"kondate.models2", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
+const LS = { key:"kondate.apiKey", searchModel:"kondate.searchModel", useSearch:"kondate.useSearch", model:"kondate.model3", models:"kondate.models3", form:"kondate.form", last:"kondate.last", shop:"kondate.shop" };
 const API = "https://generativelanguage.googleapis.com/v1beta";
 const WD = ["日","月","火","水","木","金","土"];
 const fmt = (d) => `${d.getMonth()+1}/${d.getDate()}（${WD[d.getDay()]}）`;
@@ -205,6 +208,8 @@ $("closeSettings").onclick = async () => {
 };
 $("showKey").onclick = () => { const i = $("apiKey"); i.type = i.type === "password" ? "text" : "password"; };
 $("model").onchange = saveSettings;
+$("useSearch").checked = localStorage.getItem(LS.useSearch) === "1";
+$("useSearch").onchange = () => localStorage.setItem(LS.useSearch, $("useSearch").checked ? "1" : "0");
 function saveSettings() {
   localStorage.setItem(LS.key, $("apiKey").value.trim());
   localStorage.setItem(LS.model, $("model").value);
@@ -213,7 +218,8 @@ function modelScore(name) {
   const m = name.match(/gemini-(\d+(?:\.\d+)?)/); if (!m) return -1;
   let s = parseFloat(m[1]) * 10;
   if (/flash/.test(name) && !/lite/.test(name)) s += 3; else if (/lite/.test(name)) s += 1;
-  if (/pro/.test(name)) s -= 100; // pro は無料枠が無い／狭いことが多いので最後に回す
+  if (/hydrogen/.test(name)) s += 5; // Gemini 4 で無料枠があるモデル
+  if (/pro|argon|carbon/.test(name)) s -= 100; // 有料専用・無料枠が無いことが多いので最後に回す
   if (/preview|exp/.test(name)) s -= 12; // プレビュー版は無料枠が無いことがあるので安定版を優先
   if (/-\d{3}$|latest/.test(name)) s -= 0.5; // 同じモデルの別名は後ろに
   return s;
@@ -309,11 +315,13 @@ $("go").onclick = async () => {
   const p = { want: list($("want").value), addr: $("addr").value.trim(),
               people: Math.max(1, parseInt($("people").value || "2", 10)), avoid: list($("avoid").value) };
   localStorage.setItem(LS.form, JSON.stringify({ want: $("want").value, addr: p.addr, people: p.people, avoid: $("avoid").value }));
-  let model = localStorage.getItem(LS.model) || "gemini-2.5-flash";
+  let model = localStorage.getItem(LS.model) || "";
 
   $("go").disabled = true; $("result").innerHTML = "";
   const t0 = Date.now();
-  let phase = "検索して献立を考えています…", phaseSub = "チラシ・レシピを調べるので1〜2分かかります";
+  const searching = localStorage.getItem(LS.useSearch) === "1";
+  let phase = searching ? "検索して献立を考えています…" : "献立を考えています…";
+  let phaseSub = searching ? "チラシ・レシピを調べるので1〜2分かかります" : "30秒〜1分ほどかかります";
   const tick = () => setStatus(`<div class="spinner"></div><div class="status">${phase} ${Math.round((Date.now()-t0)/1000)}秒<br><small>${phaseSub}</small></div>`);
   tick(); timer = setInterval(tick, 1000);
   try {
@@ -322,16 +330,18 @@ $("go").onclick = async () => {
       ...(withSearch ? { tools: [{ google_search: {} }] } : {}),
       generationConfig: { temperature: 0.7 },
     });
-    // 1) Google検索つき：無料枠で検索が使えるのは主に Gemini 2.5 Flash 系（3以降は無料枠で検索不可）。
-    //    前回うまくいったモデル → 2.5 Flash 系 → 設定のモデル → 一覧の Flash 系 の順に試す。
-    // 2) どれもだめなら検索なしで、設定のモデル → 一覧 の順に試す。
+    // 無料枠向けのモデル（有料専用の argon/carbon/pro は除く）を一覧から選ぶ。
+    // 1) 設定で「Google検索つきを試す」がONなら、検索つきで最大2モデル試す
+    //    （2026年12月時点、Gemini 3以降は無料枠で検索不可のため、ほぼ失敗する）。
+    // 2) 検索なしで、設定のモデル → 一覧 の順に試す。エラー文に後継モデルの案内があればそれも試す。
     let listedModels = [];
     try { listedModels = await fetchModels(key); } catch {}
     const uniq = (a) => [...new Set(a.filter(Boolean))];
-    const searchCands = uniq([localStorage.getItem(LS.searchModel), ...SEARCH_FREE, model,
-                              ...listedModels.filter((n) => /flash/.test(n))]).slice(0, 7);
-    const plainCands = uniq([model, ...listedModels]).slice(0, 4);
-    let data = null, usedModel = model, withSearch = true, lastErr = null, errLog = [], searchErrors = [];
+    const freeish = (n) => modelScore(n) > 0;
+    const useSearch = localStorage.getItem(LS.useSearch) === "1";
+    const searchCands = useSearch ? uniq([localStorage.getItem(LS.searchModel), model, ...listedModels.filter(freeish)]).filter(freeish).slice(0, 2) : [];
+    let plainCands = uniq([freeish(model) ? model : null, ...listedModels.filter(freeish), "gemini-4-hydrogen", model, ...listedModels]).slice(0, 6);
+    let data = null, usedModel = model, withSearch = useSearch, lastErr = null, errLog = [], searchErrors = [];
     const tryModel = async (m, search) => {
       const res = await fetch(`${API}/models/${encodeURIComponent(m)}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: makeBody(search),
@@ -341,6 +351,9 @@ $("go").onclick = async () => {
       const msg = d?.error?.message || "";
       lastErr = apiError(res.status, d, m);
       errLog.push(`${m}${search ? "（検索つき）" : "（検索なし）"}：${res.status} ${msg || "(詳細なし)"}`);
+      // 「models/xxx を使ってください」という案内があれば、次に試す候補に入れる
+      const sug = (msg.match(/use models\/([\w.\-]+)/i) || [])[1];
+      if (sug && !plainCands.includes(sug)) plainCands.splice(0, 0, sug);
       const retryable = res.status === 404 || res.status === 429 || res.status === 503 || res.status === 500 ||
         (res.status === 400 && !/API key/i.test(msg)) || (res.status === 403 && !/API key/i.test(msg));
       if (!retryable) throw lastErr;
@@ -352,14 +365,26 @@ $("go").onclick = async () => {
       if (data) { usedModel = m; localStorage.setItem(LS.searchModel, m); break; }
     }
     if (!data) {
-      withSearch = false; searchErrors = errLog.slice();
-      phase = "検索なしで献立を考えています…";
-      for (const m of plainCands) {
-        phaseSub = `Google検索つきは無料枠で使えなかったため、AIの知識だけで作ります（${m}）`;
+      if (useSearch) {
+        searchErrors = errLog.slice();
+        localStorage.setItem(LS.useSearch, "0"); $("useSearch").checked = false; // 次回からは検索なしで直接作る
+      }
+      withSearch = false;
+      phase = "献立を考えています…";
+      const triedPlain = new Set();
+      for (let i = 0; i < 6; i++) {
+        const m = plainCands.find((x) => !triedPlain.has(x)); if (!m) break;
+        triedPlain.add(m);
+        phaseSub = `AIの知識で作ります（${m}）`;
         data = await tryModel(m, false);
         if (data) { usedModel = m; break; }
       }
-      if (!data) throw lastErr || new Error("使えるモデルが見つかりませんでした。");
+      if (!data) throw new Error("使えるモデルが見つかりませんでした。⚙️設定で「キーを確認」を押してから、もう一度お試しください。\n\n--- 試したモデルとエラー ---\n" + errLog.join("\n\n"));
+    }
+    if (usedModel !== localStorage.getItem(LS.model)) {
+      localStorage.setItem(LS.model, usedModel);
+      const lst = JSON.parse(localStorage.getItem(LS.models) || "[]");
+      fillModelSelect(lst.includes(usedModel) ? lst : [usedModel, ...lst], usedModel);
     }
     const noSearch = !withSearch;
     model = usedModel;
@@ -482,10 +507,13 @@ function render(plan) {
       <button class="btn2" id="again">🔄 別の献立にする</button>
       <span class="note" style="align-self:center">${esc(plan.createdAt)} 作成・${esc(plan.servings)}人分</span>
     </div>
-    ${plan.noSearch ? `<div class="warn" style="margin:0 0 12px">⚠️ 今回は無料枠でGoogle検索が使えなかったため、チラシは調べず旬の食材で作りました。レシピは各料理の「🔍 レシピを検索する」から探してください。${(plan.searchErrors || []).length ? `<details style="margin-top:6px"><summary>検索が使えなかった理由（エラー内容）</summary><div style="white-space:pre-wrap;word-break:break-all;margin-top:4px">${plan.searchErrors.map(esc).join("\n\n")}</div></details>` : ""}</div>` : ""}
+    ${plan.noSearch ? `<div class="warn" style="margin:0 0 12px">ℹ️ 無料枠のためGoogle検索は使わず、AIの知識で旬の食材を使って作りました。レシピは各料理の「🔍 レシピを検索する」、チラシは下の「🗞️ チラシ」のボタンから確認できます。${(plan.searchErrors || []).length ? `<details style="margin-top:6px"><summary>検索つきが使えなかった理由（エラー内容）</summary><div style="white-space:pre-wrap;word-break:break-all;margin-top:4px">${plan.searchErrors.map(esc).join("\n\n")}</div></details>` : ""}</div>` : ""}
     ${(plan.days || []).map(dayHtml).join("")}
     <div class="box"><h2>🛒 買い物リスト</h2><p class="note">${esc(plan.servings)}人分・2日分。調味料など家にある想定のものは除いています</p>${shoppingHtml(plan)}</div>
-    <div class="box"><h2>🗞️ チラシ</h2>${plan.flyerNote ? `<p class="note">${esc(plan.flyerNote)}</p>` : ""}${flyers || ""}</div>
+    <div class="box"><h2>🗞️ チラシ</h2>${plan.flyerNote ? `<p class="note">${esc(plan.flyerNote)}</p>` : ""}${flyers || ""}
+      ${plan.address ? `<p class="note">近所のチラシを自分で確認する：</p><div class="links">
+        <a class="alt" href="https://www.google.com/search?q=${encodeURIComponent("トクバイ " + plan.address + " スーパー チラシ")}" target="_blank" rel="noopener">🗞️ トクバイで探す（${esc(plan.address)}）</a>
+        <a class="alt" href="https://www.google.com/search?q=${encodeURIComponent("Shufoo " + plan.address + " チラシ")}" target="_blank" rel="noopener">🗞️ Shufoo!で探す</a></div>` : ""}</div>
     ${srcs ? `<div class="box srcs"><h2>🔗 AIが調べたページ</h2>${srcs}</div>` : ""}
     <p class="note" style="text-align:center">献立・栄養価は AI（${esc(plan.model || "Gemini")}）が作成したものです。アレルギーなどは必ずご自身で確認してください。</p>`;
   $("again").onclick = () => { window.scrollTo({ top:0, behavior:"smooth" }); $("go").click(); };
